@@ -5,11 +5,13 @@ Use these APIs for **any** visible command, installer, build, or server. No uv, 
 - `shell_command_start(command, cwd?, env?, shell?, outputFile?)` returns a UUIDv7 `shellCommandID` and state. Defaults: PowerShell on Windows; sh elsewhere. Shells are fresh, non-persistent; cwd/env do not carry between calls.
 - `shell_command_status(shellCommandID)` reports state, PID, exit code, optional log path/error; no logs are inserted into context.
 - `shell_command_list` lists commands owned by this PiG session.
-- `shell_command_stop(shellCommandID)` requests process-tree termination; consult returned state if stopping takes time. Deliberate stop does not trigger another agent turn.
+- `shell_command_stop(shellCommandID)` requests process-tree termination, or dismisses a held failed-command terminal without changing its final result. Consult returned state if stopping takes time. Deliberate stop does not trigger another agent turn.
 
 Completion/failure emits one **extension** follow-up: the model receives only full ID/outcome/exit code; the one-line user display fits a command preview plus exit code to the terminal width. Expand for full command, UUID, optional log path/error; no output dump. Idle resumes; busy queues. Do not poll or ask the user to announce completion. Long-running servers notify only on exit, not when ready: check their endpoint/startup log yourself. Tool cancellation stops waiting, not the process.
 
 ## Output
+
+The runner exits immediately on success; the terminal application's profile controls whether its window closes. On failure it prints “Press Enter to close” and stays open for inspection. Command completion/status is reported immediately, not after Enter. Stop, reload, shutdown, or losing the control connection also closes a held runner. Explicitly stopped commands do not pause. No agent-added `pause`/`Read-Host` is needed.
 
 The terminal prints the shell, cwd and submitted command before running it, then exit code and elapsed time. These headers/footers also appear in optional logs; do not put credentials in command text. This is not shell tracing: commands inside an invoked script need their own progress messages.
 

@@ -70,6 +70,11 @@ func (c *shellCommand) stop() {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.state != "running" && c.state != "starting" {
+		// A failed command may be finished while its inspection window is open.
+		if c.conn != nil {
+			_ = c.conn.SetWriteDeadline(time.Now().Add(2 * time.Second))
+			_ = json.NewEncoder(c.conn).Encode(map[string]string{"action": "close"})
+		}
 		return
 	}
 	c.stopping = true
@@ -224,13 +229,29 @@ func (m *manager) shellStartTracked(ctx sdk.Context, owner string, a map[string]
 	m.mu.Unlock()
 	go func() {
 		defer m.wg.Done()
-		defer close(c.done)
 		defer conn.Close()
+		completed := false
+		defer func() {
+			if !completed {
+				close(c.done)
+			}
+		}()
 		for {
 			var event shellEvent
 			e := decoder.Decode(&event)
 			c.mu.Lock()
+			if completed {
+				// Keep control of a held window without reporting completion twice.
+				if e != nil {
+					c.conn = nil
+					c.mu.Unlock()
+					return
+				}
+				c.mu.Unlock()
+				continue
+			}
 			if e != nil {
+				c.conn = nil
 				if c.state == "running" || c.state == "starting" {
 					c.state = "terminated"
 					c.err = "terminal/control connection closed: " + e.Error()
@@ -255,10 +276,15 @@ func (m *manager) shellStartTracked(ctx sdk.Context, owner string, a map[string]
 			details := c.infoLocked()
 			c.mu.Unlock()
 			if terminal {
+				// Command completion must not wait for the user to dismiss the terminal.
+				completed = true
+				close(c.done)
 				if !stopping && !c.silent {
 					m.notifyDetails(ctx, owner, content, details)
 				}
-				return
+				if e != nil {
+					return
+				}
 			}
 		}
 	}()
@@ -269,7 +295,7 @@ func (m *manager) shellStartTracked(ctx sdk.Context, owner string, a map[string]
 
 // runShell lives in its own native terminal. No pipes touch the command's output
 // unless outputFile was explicitly requested. Control frames never use stdio.
-func runShell(port, token string) int {
+func runShell(port, token string) (code int) {
 	attachConsole()
 	conn, e := net.DialTimeout("tcp4", "127.0.0.1:"+port, 10*time.Second)
 	if e != nil {
@@ -286,9 +312,45 @@ func runShell(port, token string) int {
 		return 1
 	}
 	_ = conn.SetReadDeadline(time.Time{})
+	closeTerminal := make(chan struct{})
+	controlDone := make(chan struct{})
+	var processMu sync.Mutex
+	runningPID := 0
+	go func() {
+		defer close(controlDone)
+		var control map[string]string
+		_ = decoder.Decode(&control)
+		close(closeTerminal)
+		processMu.Lock()
+		defer processMu.Unlock()
+		if runningPID != 0 {
+			_ = killTree(runningPID)
+		}
+	}()
+	defer func() {
+		if code != 0 {
+			select {
+			case <-closeTerminal: // Explicit stop or extension shutdown: do not pause.
+			default:
+				fmt.Fprintln(os.Stdout, "[pig_python] Command failed. Press Enter to close this window.")
+				entered := make(chan struct{})
+				go func() {
+					_, _ = bufio.NewReader(os.Stdin).ReadString('\n')
+					close(entered)
+				}()
+				select {
+				case <-entered:
+				case <-closeTerminal:
+				}
+			}
+		}
+		_ = conn.Close()
+		<-controlDone
+	}()
 	// shell argv is constructed here, never interpolated into the terminal launcher.
 	cmd, cleanup, e := makeShell(spec)
 	if e != nil {
+		fmt.Fprintln(os.Stderr, e)
 		_ = encoder.Encode(shellEvent{State: "failed", Error: e.Error()})
 		return 1
 	}
@@ -302,6 +364,7 @@ func runShell(port, token string) int {
 	if spec.OutputFile != "" {
 		log, e = os.OpenFile(spec.OutputFile, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
 		if e != nil {
+			fmt.Fprintln(os.Stderr, e)
 			_ = encoder.Encode(shellEvent{State: "failed", Error: e.Error()})
 			return 1
 		}
@@ -329,10 +392,21 @@ func runShell(port, token string) int {
 		_ = encoder.Encode(shellEvent{State: "failed", Error: e.Error()})
 		return 1
 	}
+	processMu.Lock()
+	runningPID = cmd.Process.Pid
+	select {
+	case <-closeTerminal:
+		_ = killTree(runningPID)
+	default:
+	}
+	processMu.Unlock()
 	release, e := ownProcess(cmd)
 	if e != nil {
 		_ = killTree(cmd.Process.Pid)
 		_ = cmd.Wait()
+		processMu.Lock()
+		runningPID = 0
+		processMu.Unlock()
 		fmt.Fprintln(cmd.Stderr, e)
 		showExit(1)
 		_ = encoder.Encode(shellEvent{State: "failed", Error: e.Error()})
@@ -340,22 +414,11 @@ func runShell(port, token string) int {
 	}
 	defer release()
 	_ = encoder.Encode(shellEvent{State: "running", PID: cmd.Process.Pid})
-	processDone := make(chan struct{})
-	controlDone := make(chan struct{})
-	go func() {
-		defer close(controlDone)
-		var control map[string]string
-		_ = decoder.Decode(&control)
-		select {
-		case <-processDone:
-			return
-		default:
-			_ = killTree(cmd.Process.Pid)
-		}
-	}()
 	e = cmd.Wait()
-	close(processDone)
-	code := 0
+	processMu.Lock()
+	runningPID = 0
+	processMu.Unlock()
+	code = 0
 	state := "succeeded"
 	message := ""
 	if e != nil {
@@ -372,8 +435,6 @@ func runShell(port, token string) int {
 		_ = log.Sync()
 	}
 	_ = encoder.Encode(shellEvent{State: state, ExitCode: &code, Error: message})
-	_ = conn.Close()
-	<-controlDone
 	return code
 }
 

@@ -20,8 +20,12 @@ func launchTerminal(exe, port, token string) error {
 	return nil
 }
 func attachConsole() {
-	if f, e := os.OpenFile("CONIN$", os.O_RDONLY, 0); e == nil {
-		os.Stdin = f
+	// Rebind console/null input, but preserve deliberately redirected files or
+	// pipes (including the runner's non-interactive lifecycle tests).
+	if info, err := os.Stdin.Stat(); err != nil || info.Mode()&os.ModeCharDevice != 0 {
+		if f, e := os.OpenFile("CONIN$", os.O_RDONLY, 0); e == nil {
+			os.Stdin = f
+		}
 	}
 	if f, e := os.OpenFile("CONOUT$", os.O_WRONLY, 0); e == nil {
 		os.Stdout = f

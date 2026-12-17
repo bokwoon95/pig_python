@@ -1,5 +1,16 @@
 # Maintaining pig_python
 
+## General
+- DO NOT modify files unless explicitly asked. If a problem/error is pasted, EXPLAIN how it came about, not FIX IT. Present your findings, I will decide whether or not you should fix it.
+- DO NOT USE UTILITY FUNCTIONS IF ITS BODY CAN BE REPLICATED IN A FEW STATEMENTS.
+- DO NOT MODIFY AGENTS.md UNLESS EXPLICITLY STATED.
+- Push Ifs Up And Fors Down. If you have complex control flow, better to fit it on a screen in a single function, rather than spread throughout the file.
+- When we engage in exploratory back-and-forth conversational questioning, keep your answers concise so you don't bloat the context window.
+- Avoid using line continuations for shell script documentation or code. It's easier to copy paste.
+- Don't add tests unless explicitly asked for it.
+- Files are written in such a way that each successive file only depends on files that come before it. This makes it easy to rewrite the codebase from scratch file-by-file.
+- DO NOT use short form variable names for longer type names. If a type is ProviderOptions, the variable _SHOULD_ be providerOptions, NOT options. If the variable name is too long, come up with a shorter type name. This rule helps prevent future variable name collisions.
+
 ## Maintenance rules
 
 - Distribute the whole extension folder: prebuilt executable and `recipes/` at the root, buildable source and `worker.py` under `src/`. The binary avoids requiring Go; standalone-binary distribution is not a goal. Read recipes/worker directly from the extension directory, never embed/extract/copy them into LocalAppData. No auto-discovery shim, automatic compilation at load time, or unsolicited settings edits.

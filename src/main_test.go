@@ -188,7 +188,7 @@ func TestPersistentPython(t *testing.T) {
 
 // Real runner subprocess and real OS shell; no Python dependency or terminal UI
 // required by this harness. Production launches the same runner in a new window.
-func runShellTest(t *testing.T, command, log string, stop bool) ([]shellEvent, string) {
+func runShellTest(t *testing.T, command, log string, stop bool, dismiss ...string) ([]shellEvent, string) {
 	t.Helper()
 	listener, e := net.Listen("tcp4", "127.0.0.1:0")
 	if e != nil {
@@ -199,10 +199,17 @@ func runShellTest(t *testing.T, command, log string, stop bool) ([]shellEvent, s
 	token := randomToken()
 	cmd := exec.Command(exe, "--shell-runner", fmt.Sprint(listener.Addr().(*net.TCPAddr).Port), token)
 	configureWorker(cmd)
+	input, e := cmd.StdinPipe()
+	if e != nil {
+		t.Fatal(e)
+	}
+	defer input.Close()
 	if e = cmd.Start(); e != nil {
 		t.Fatal(e)
 	}
-	defer func() { _ = cmd.Process.Kill(); _ = cmd.Wait() }()
+	exited := make(chan error, 1)
+	go func() { exited <- cmd.Wait(); close(exited) }()
+	defer func() { _ = cmd.Process.Kill(); <-exited }()
 	listener.(*net.TCPListener).SetDeadline(time.Now().Add(10 * time.Second))
 	conn, e := listener.Accept()
 	if e != nil {
@@ -237,6 +244,30 @@ func runShellTest(t *testing.T, command, log string, stop bool) ([]shellEvent, s
 			continue
 		}
 		break
+	}
+	if len(dismiss) != 0 && events[len(events)-1].State == "failed" && !stop {
+		// Completion arrived with stdin still open: the user need not dismiss
+		// the terminal before the agent learns the exit code.
+		select {
+		case err := <-exited:
+			t.Fatalf("failed terminal exited before dismissal: %v", err)
+		case <-time.After(100 * time.Millisecond):
+		}
+		if dismiss[0] == "enter" {
+			if _, e = io.WriteString(input, "\n"); e != nil {
+				t.Fatal(e)
+			}
+		} else {
+			_ = conn.Close() // Extension stop/shutdown must dismiss a held terminal.
+		}
+	}
+	if len(dismiss) == 0 {
+		_ = input.Close() // No interactive terminal in this harness: dismiss by EOF.
+	}
+	select {
+	case <-exited:
+	case <-time.After(5 * time.Second):
+		t.Fatal("terminal runner did not exit after success, stop, or dismissal")
 	}
 	content := ""
 	if log != "" {
@@ -280,6 +311,26 @@ func TestShellSuccess(t *testing.T) {
 	last := events[len(events)-1]
 	if last.State != "succeeded" || last.ExitCode == nil || *last.ExitCode != 0 {
 		t.Fatal(events)
+	}
+}
+
+func TestShellTerminalLifetime(t *testing.T) {
+	for _, tc := range []struct {
+		name, command, dismiss string
+		stop                   bool
+	}{
+		{"success", "exit 0", "immediate", false},
+		{"failure-enter", "exit 7", "enter", false},
+		{"failure-shutdown", "exit 7", "close", false},
+		{"explicit-stop", "sleep 30", "immediate", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			command := tc.command
+			if tc.stop && runtime.GOOS == "windows" {
+				command = "Start-Sleep -Seconds 30"
+			}
+			runShellTest(t, command, "", tc.stop, tc.dismiss)
+		})
 	}
 }
 

@@ -11,7 +11,7 @@ Trusted execution, not a sandbox.
 | `shell_command_start` | `command`, optional `cwd`, `env`, `shell`, `outputFile`; returns `shellCommandID` |
 | `shell_command_status` | `shellCommandID`; state/exit code/metadata, no logs |
 | `shell_command_list` | List this PiG session's commands |
-| `shell_command_stop` | `shellCommandID`; terminate process tree |
+| `shell_command_stop` | `shellCommandID`; terminate process tree, or dismiss a held failed-command terminal |
 | `start` | Optional absolute `python`, `cwd`, `env`; ensures default uv/private Python automatically; returns `sessionID`, interpreter/uv paths and artifacts |
 | `execute` | `sessionID`, `source`; execute in persistent namespace |
 | `read` | `sessionID`; unread output and execution status |
@@ -48,7 +48,7 @@ For file downloads, especially large ones, first use `pig_python` with `shell_co
 - Shell capture **off by default**: inherited terminal streams preserve native animation; agent sees no output.
 - Optional `outputFile`: exclusively create combined stdout/stderr tee log, including the command header and exit/timing footer; refuse overwrite. Piped programs may simplify animation. Read/search files only when needed. Raw logs may contain ANSI/redraw sequences; no guaranteed ordering across streams.
 - Python: per-execution disk-backed stdout/stderr and incremental reads; control socket is separate from output/stdin.
-- Supported terminal launchers: Windows new console; macOS Terminal; Linux `x-terminal-emulator`/`xterm`. Missing graphical terminal is an error, not silent headless substitution. Terminal may close on command exit; capture if later diagnostics matter.
+- Supported terminal launchers: Windows new console; macOS Terminal; Linux `x-terminal-emulator`/`xterm`. Missing graphical terminal is an error, not silent headless substitution. Success exits the terminal runner immediately (the terminal application's settings govern window closure). Failure keeps the runner/window open with “Press Enter to close,” but command status and completion are reported immediately. Enter, `shell_command_stop`, reload, or shutdown dismisses a held window; explicit stops do not pause. Capture if diagnostics must remain available after the window closes.
 - Native shells have their own exit-code semantics. Use fail-fast scripts or explicit exit codes for multi-step commands. No shell stdin API; user may interact in the native window.
 
 ## Agent recipes
