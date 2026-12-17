@@ -1,0 +1,5 @@
+{
+  "extensions": [
+    "~/.pig/agent/extensions/pig_python/pig_python.exe"
+  ]
+}

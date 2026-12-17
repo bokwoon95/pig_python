@@ -1,0 +1,5 @@
+.build/
+__pycache__/
+*.pyc
+/pig_python
+/pig_python.exe
