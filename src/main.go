@@ -409,17 +409,27 @@ func callDisplay(a map[string]any, expanded bool, summary string, width int) str
 	}
 	return strings.TrimRight(text, "\r\n")
 }
-func callDetails(a map[string]any) string {
-	keys := []string{}
-	for k := range a {
-		if k != "action" && k != "source" && k != "text" {
-			keys = append(keys, k)
+func callDetails(args, result map[string]any) string {
+	metadata := map[string]any{}
+	for key, value := range args {
+		if key != "action" && key != "source" && key != "text" {
+			metadata[key] = value
 		}
+	}
+	// Result values are authoritative for shared keys (e.g. resolved cwd).
+	for key, value := range result {
+		if key != "stdout" && key != "stderr" {
+			metadata[key] = value
+		}
+	}
+	keys := []string{}
+	for key := range metadata {
+		keys = append(keys, key)
 	}
 	sort.Strings(keys)
 	lines := []string{}
-	for _, k := range keys {
-		lines = append(lines, k+": "+displayText(fmt.Sprint(a[k])))
+	for _, key := range keys {
+		lines = append(lines, key+": "+displayText(fmt.Sprint(metadata[key])))
 	}
 	return strings.Join(lines, "\n")
 }
@@ -541,21 +551,8 @@ func toolRenderers() sdk.ToolRenderers {
 			}
 			text := resultText(result, o.Expanded)
 			if o.Expanded {
-				details := callDetails(r.Args)
 				data, _, _ := decodeToolResult(result)
-				keys := []string{}
-				for k := range data {
-					if k != "stdout" && k != "stderr" {
-						keys = append(keys, k)
-					}
-				}
-				sort.Strings(keys)
-				for _, k := range keys {
-					if details != "" {
-						details += "\n"
-					}
-					details += k + ": " + displayText(fmt.Sprint(data[k]))
-				}
+				details := callDetails(r.Args, data)
 				if details != "" {
 					if text != "" {
 						text += "\n\n"
