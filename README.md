@@ -58,8 +58,10 @@ Recipes are ordinary files under `recipes/` beside the executable. The tool desc
 - [Bootstrap](recipes/bootstrap.md): automatic first-use `start`; task-specific package/module commands.
 - [Shell](recipes/shell.md): independent commands, services, capture, cancellation.
 - [Chrome](recipes/chrome.md): installed Chrome via Playwright, no Chromium download.
-- [Camoucat](recipes/camoucat.md): existing binaries/assets and humanization.
+- [Camoucat](recipes/camoucat.md): existing binaries/assets, raw keyboard and optional humanized mouse/scroll.
 - [Invisible Playwright](recipes/invisible-playwright.md): Windows/Linux option, verified API, persistent profile and paced typing.
+
+Browser text entry uses `pig_type(locator, text)` with a requested fixed **35-ms** delay, no synthetic mistakes. For Camoucat, launch with `humanize={"keyboard": raw()}` after `from camoucat.humanize import raw`; omitted mouse/scroll channels may remain humanized. Do not use `humanize=True` or myuri keyboard typing around this helper: it overrides the delay and shortcut behavior. Clear replacements, verify the value and submit separately. Browser/OS scheduling can add overhead; 35 ms is not a real-time guarantee. The helper's existing default remains unchanged.
 
 Runtime is `<OS user cache>/pig_python` (macOS Application Support), for environment, profiles, session artifacts and failed-setup diagnostics only. Successful setup debris is removed. `src/worker.py` is run directly from the extension; no runtime source copies. Shared browser profiles live under `profiles/`; never use concurrently. `PIG_PYTHON_*` paths and `pig_type` are available in each Python worker. Artifacts/profiles may contain credentials; retained without automatic cleanup or quota. Do not print/copy tokens or share profiles. Browser login/MFA belongs to the user. Installation permission does not authorize unrelated business actions.
 

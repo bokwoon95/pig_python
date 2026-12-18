@@ -12,13 +12,14 @@ A new environment does not require a new browser. Do not invoke a resolver that 
 import os
 from pathlib import Path
 from camoucat.sync_api import Camoucat
+from camoucat.humanize import raw
 binary = Path(existing_binary)  # discovered actual path, never a guessed version
 if not binary.is_file():
     raise FileNotFoundError(binary)
 manager = Camoucat(
     executable_path=str(binary), persistent_context=True,
     user_data_dir=os.environ['PIG_PYTHON_CAMOUCAT_PROFILE_DIR'],
-    headless=False, no_viewport=True, humanize=True, canvas_noise=False,
+    headless=False, no_viewport=True, humanize={"keyboard": raw()}, canvas_noise=False,
     accept_downloads=True,
     downloads_path=os.environ['PIG_PYTHON_DOWNLOADS_DIR'],
 )
@@ -26,6 +27,6 @@ context = manager.__enter__()
 page = context.pages[0] if context.pages else context.new_page()
 ```
 
-`humanize=True` smooths pointer movement; still use `pig_type(locator,text)` for paced single-line typing. `canvas_noise=False` preserves canvas readback (e.g. PDF thumbnails). Retain manager/context/page between calls, not in a short-lived `with` block. Cleanup later: `manager.__exit__(None, None, None)` before stopping Python. Check installed-version docs when launch options change; do not automatically upgrade.
+Keep the keyboard channel raw: use `humanize={"keyboard": raw()}`, not `humanize=True`. Omitted mouse/scroll channels remain humanized. Use `pig_type(locator,text)` for ordinary single-line typing with a requested fixed 35-ms delay; browser/OS overhead can lengthen actual intervals. Myuri keyboard humanization intercepts `press_sequentially`, replaces its delay and can inject typing mistakes or add Shift to uppercase shortcut keys. Clear replacements explicitly, verify the exact value, then submit separately; prefer lowercase shortcuts such as `Control+a`. This configuration must be supplied when launching/attaching a fresh context; do not try to attach a second humanizer to an already-attached context. `canvas_noise=False` preserves canvas readback (e.g. PDF thumbnails). Retain manager/context/page between calls, not in a short-lived `with` block. Cleanup later: `manager.__exit__(None, None, None)` before stopping Python. Check installed-version docs when launch options change; do not automatically upgrade.
 
 References: https://pypi.org/project/camoucat/ and https://github.com/daijro/camoucat .
